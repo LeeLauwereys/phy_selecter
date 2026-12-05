@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RF-Energie Simulator v0.1 | Masterproef</title>
+    <!-- Chart.js voor snelle, interactieve grafieken -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --accent: #10b981;
+            --accent-hover: #059669;
+            --border: #334155;
+        }
+        * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 24px;
+        }
+        .container { max-width: 1100px; margin: 0 auto; }
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 16px;
+            margin-bottom: 24px;
+        }
+        h1 { margin: 0; font-size: 1.5rem; }
+        .badge {
+            background: rgba(16, 185, 129, 0.15);
+            color: var(--accent);
+            padding: 4px 12px;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        .panel {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .slider-row {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .slider-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+        input[type="range"] {
+            width: 100%;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        .kpi-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 18px;
+        }
+        .kpi-card.winner {
+            border-color: var(--accent);
+            background: linear-gradient(145deg, #1e293b, rgba(16, 185, 129, 0.1));
+        }
+        .kpi-title { color: var(--muted); font-size: 0.85rem; margin-bottom: 6px; }
+        .kpi-value { font-size: 1.4rem; font-weight: 700; }
+        .kpi-sub { color: var(--accent); font-size: 0.85rem; margin-top: 4px; }
+        .chart-container {
+            position: relative;
+            height: 360px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <div>
+            <h1>📡 RF-Energie & Bereik Simulator</h1>
+            <small style="color: var(--muted);">Single-Event ID Transmissie (868 MHz) — ECO 260 Budget Analyse</small>
+        </div>
+        <span class="badge">Versie 0.1 (Body)</span>
+    </header>
+
+    <!-- Besturingspaneel -->
+    <div class="panel">
+        <div class="slider-row">
+            <div class="slider-header">
+                <span>Beschikbaar Energiebudget (E<sub>budget</sub>):</span>
+                <span id="budgetDisplay" style="color: var(--accent);">500 µJ</span>
+            </div>
+            <input type="range" id="energySlider" min="100" max="2000" step="50" value="500">
+            <small style="color: var(--muted);">Verschuif de balk om het geoogste energiebudget van de ECO 260 te simuleren (100 µJ – 2000 µJ).</small>
+        </div>
+    </div>
+
+    <!-- KPI Kaarten -->
+    <div class="kpi-grid">
+        <div class="kpi-card winner">
+            <div class="kpi-title">🏆 Beste Techniek voor dit Budget</div>
+            <div class="kpi-value" id="winnerName">-</div>
+            <div class="kpi-sub" id="winnerRange">-</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-title">📦 Payload & Strategie</div>
+            <div class="kpi-value">16-bit ID</div>
+            <div class="kpi-sub">One-shot TX (geen RX / geen ACK)</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-title">⚙️ Hardware Referentie</div>
+            <div class="kpi-value">STM32WL55JC1</div>
+            <div class="kpi-sub">868 MHz Sub-GHz Transceiver</div>
+        </div>
+    </div>
+
+    <!-- Grafiek Paneel -->
+    <div class="panel">
+        <h3 style="margin-top: 0;">Gesimuleerd Bereik per Modulatietechniek (meters)</h3>
+        <div class="chart-container">
+            <canvas id="rangeChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 1. Dummy-data voor v0.1 (in Stap 4 vervangen we dit door echte fysica-formules!)
+    const techniques = [
+        { name: 'OOK (EnOcean-stijl)', minEnergy: 80, baseRange: 320, scale: 0.4 },
+        { name: '(G)FSK (50 kbps)', minEnergy: 120, baseRange: 550, scale: 0.65 },
+        { name: 'BPSK (Narrowband)', minEnergy: 450, baseRange: 900, scale: 0.9 },
+        { name: 'LoRa SF5 (BW 500 kHz)', minEnergy: 300, baseRange: 1100, scale: 1.2 },
+        { name: 'LoRa SF6 (BW 250 kHz)', minEnergy: 650, baseRange: 1650, scale: 1.4 },
+        { name: 'LoRa SF7 (Standaard)', minEnergy: 1400, baseRange: 2300, scale: 1.5 }
+    ];
+
+    // 2. Chart.js initialiseren
+    const ctx = document.getElementById('rangeChart').getContext('2d');
+    const rangeChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: techniques.map(t => t.name),
+            datasets: [{
+                label: 'Maximaal Bereik (m)',
+                data: [],
+                backgroundColor: [
+                    '#38bdf8', '#818cf8', '#c084fc', '#10b981', '#34d399', '#f59e0b'
+                ],
+                borderRadius: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    grid: { color: '#334155' },
+                    ticks: { color: '#94a3b8' },
+                    title: { display: true, text: 'Bereik (meters)', color: '#f8fafc' }
+                },
+                x: {
+                    grid: { display: false },
+                    ticks: { color: '#f8fafc' }
+                }
+            }
+        }
+    });
+
+    // 3. Functie om bereik en winnaar te updaten bij verplaatsen van de slider
+    function updateSimulation(budget) {
+        document.getElementById('budgetDisplay').textContent = budget + ' µJ';
+
+        let maxRange = 0;
+        let winner = 'Geen (budget te laag)';
+
+        const ranges = techniques.map(tech => {
+            if (budget < tech.minEnergy) {
+                return 0; // Niet genoeg energie om op te starten en te zenden
+            }
+            // Simpele dummy-berekening voor v0.1
+            const extraEnergy = budget - tech.minEnergy;
+            const calculatedRange = Math.round(tech.baseRange + (extraEnergy * tech.scale));
+
+            if (calculatedRange > maxRange) {
+                maxRange = calculatedRange;
+                winner = tech.name;
+            }
+            return calculatedRange;
+        });
+
+        // Update KPI-kaart
+        document.getElementById('winnerName').textContent = winner;
+        document.getElementById('winnerRange').textContent = maxRange > 0
+            ? `Geschat bereik: ${maxRange} meter`
+            : 'Verhoog het energiebudget';
+
+        // Update grafiek
+        rangeChart.data.datasets[0].data = ranges;
+        rangeChart.update();
+    }
+
+    // Event listener voor de slider
+    const slider = document.getElementById('energySlider');
+    slider.addEventListener('input', (e) => updateSimulation(Number(e.target.value)));
+
+    // Eerste keer uitvoeren bij laden pagina
+    updateSimulation(500);
+</script>
+
+</body>
+</html>
